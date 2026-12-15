@@ -19,6 +19,8 @@ public class BorrowerEvaluateRequest {
     @NotBlank
     private String loanId;
 
+    private String borrowerName;
+
     @NotNull
     private Integer creditScore;
 
@@ -37,7 +39,8 @@ public class BorrowerEvaluateRequest {
     @NotNull @Positive
     private Integer tenure;
 
-    @NotNull @Positive
+    // Retained for backward compatibility. The platform does not provide EMI;
+    // risk evaluation derives monthly principal payment from loanAmount / tenure.
     private BigDecimal emi;
 
     @NotNull
@@ -48,4 +51,11 @@ public class BorrowerEvaluateRequest {
 
     @NotNull
     private Boolean repeated;
+
+    private Boolean trusted;
+
+    private String loanType;
+    private String repaymentFrequency;
+    private String gender;
+    private String riskCategory;
 }
