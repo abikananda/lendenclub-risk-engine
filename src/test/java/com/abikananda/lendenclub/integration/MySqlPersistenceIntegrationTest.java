@@ -187,6 +187,54 @@ class MySqlPersistenceIntegrationTest {
         assertNotNull(profile.getLastLentAt());
     }
 
+    @Test
+    void concurrentSessionsCannotApproveTheSameLoanTwice() throws Exception {
+        Lender lender = lenderRepository.save(Lender.builder()
+                .externalLenderId("LENDER-CONCURRENT")
+                .displayName("Concurrent Test Lender")
+                .walletAmount(new BigDecimal("10000.00"))
+                .username("concurrent-user")
+                .mobileNumber("9999999998")
+                .otpUsername("concurrent-otp")
+                .otpPassword("test-password")
+                .active(true)
+                .build());
+        LendingSession first = sessionService.createSession(lender);
+        LendingSession second = sessionService.createSession(lender);
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var firstResult = pool.submit(() -> {
+                start.await();
+                return borrowerEvaluationService.evaluateSpecificRule(
+                        borrowerRequest(first.getSessionId(), "LOAN-CONCURRENT-1", 620, 760, "93566", "5500"),
+                        "Bulk Lenders");
+            });
+            var secondResult = pool.submit(() -> {
+                start.await();
+                return borrowerEvaluationService.evaluateSpecificRule(
+                        borrowerRequest(second.getSessionId(), "LOAN-CONCURRENT-1", 620, 760, "93566", "5500"),
+                        "Bulk Lenders");
+            });
+
+            start.countDown();
+            BorrowerEvaluateResponse a = firstResult.get();
+            BorrowerEvaluateResponse b = secondResult.get();
+
+            assertEquals(1, java.util.stream.Stream.of(a, b)
+                    .filter(response -> response.getDecision() == LendingDecision.INVEST).count());
+            assertEquals(1, java.util.stream.Stream.of(a, b)
+                    .filter(response -> response.getDecision() == LendingDecision.SKIP).count());
+            assertEquals(1, evaluationRepository.findByLoanId("LOAN-CONCURRENT-1").size());
+            assertEquals(1, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM loan_approval WHERE lender_id = ? AND loan_id = ?",
+                    Integer.class, lender.getId(), "LOAN-CONCURRENT-1"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private BorrowerEvaluateRequest borrowerRequest(
             String sessionId,
             String loanId,
