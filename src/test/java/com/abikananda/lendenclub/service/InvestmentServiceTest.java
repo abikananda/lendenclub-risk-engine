@@ -8,6 +8,7 @@ import com.abikananda.lendenclub.entity.Investment;
 import com.abikananda.lendenclub.entity.Lender;
 import com.abikananda.lendenclub.entity.LendingSession;
 import com.abikananda.lendenclub.repository.BorrowerSnapshotRepository;
+import com.abikananda.lendenclub.repository.BorrowerEvaluationRepository;
 import com.abikananda.lendenclub.repository.InvestmentRepository;
 import com.abikananda.lendenclub.exception.InvestmentConflictException;
 import org.junit.jupiter.api.BeforeEach;
