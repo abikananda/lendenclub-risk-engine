@@ -148,6 +148,7 @@ class BorrowerEvaluationServiceTest {
                         .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250"))
                         .ruleName("Bulk Lenders").build());
         when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
+        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1")).thenReturn(1);
         when(evaluationRepository.save(any())).thenAnswer(invocation -> {
             com.abikananda.lendenclub.entity.BorrowerEvaluation evaluation = invocation.getArgument(0);
             evaluation.setId(42L);

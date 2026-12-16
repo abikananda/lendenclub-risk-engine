@@ -166,6 +166,21 @@ public class BorrowerEvaluationService {
         var aiResult = aiRiskService.evaluate(fact);
         EvaluationResult finalResult = hybridRiskDecisionService.apply(result, aiResult);
 
+        if (finalResult.getDecision() == LendingDecision.INVEST
+                && evaluationRepository.claimLoan(session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
+            auditService.logEvent("BORROWER_DUPLICATE_APPROVAL_SKIPPED", req.getSessionId(), req.getLoanId(),
+                    "Loan already claimed for this lender by another concurrent rule run or session");
+            return BorrowerEvaluateResponse.builder()
+                    .loanId(req.getLoanId())
+                    .sessionId(req.getSessionId())
+                    .decision(LendingDecision.SKIP)
+                    .riskLevel(RiskLevel.UNKNOWN)
+                    .investmentAmount(BigDecimal.ZERO)
+                    .rule(responseRule)
+                    .reason("Loan already approved or reserved for this lender")
+                    .build();
+        }
+
         BorrowerEvaluation evaluation = BorrowerEvaluation.builder()
                 .loanId(req.getLoanId())
                 .sessionId(req.getSessionId())
