@@ -71,7 +71,7 @@ public class GlobalExceptionHandler {
                 ApiErrorResponse.builder()
                         .timestamp(OffsetDateTime.now())
                         .status(status.value())
-                        .error(errorCode)
+                        .errorCode(errorCode)
                         .message(message)
                         .path(path)
                         .correlationId(CorrelationIdUtil.getCorrelationId())
