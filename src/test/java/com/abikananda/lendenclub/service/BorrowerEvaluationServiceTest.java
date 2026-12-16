@@ -22,12 +22,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -165,6 +169,53 @@ class BorrowerEvaluationServiceTest {
         verify(droolsService).evaluateSpecificRule(fact.capture(), eq("SESSION-1"), eq("Bulk Lenders"));
         assertEquals("DAILY", fact.getValue().getRepaymentFrequency());
         assertEquals(0, new BigDecimal("1250").compareTo(fact.getValue().getEmi()));
+    }
+
+    @Test
+    void concurrentEvaluationsOnlyAllowOneAtomicLoanClaim() throws Exception {
+        AtomicBoolean claimed = new AtomicBoolean();
+        when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
+                .thenReturn(profile());
+        when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
+                .thenAnswer(invocation -> EvaluationResult.builder()
+                        .decision(LendingDecision.INVEST)
+                        .riskLevel(RiskLevel.HIGH)
+                        .investmentAmount(new BigDecimal("250"))
+                        .ruleName("Bulk Lenders")
+                        .build());
+        when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
+        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1"))
+                .thenAnswer(invocation -> claimed.compareAndSet(false, true) ? 1 : 0);
+        when(evaluationRepository.save(any())).thenAnswer(invocation -> {
+            com.abikananda.lendenclub.entity.BorrowerEvaluation evaluation = invocation.getArgument(0);
+            evaluation.setId(42L);
+            return evaluation;
+        });
+
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = pool.submit(() -> {
+                start.await();
+                return service.evaluateSpecificRule(request(), "Bulk Lenders");
+            });
+            var second = pool.submit(() -> {
+                start.await();
+                return service.evaluateSpecificRule(request(), "Bulk Lenders");
+            });
+            start.countDown();
+
+            var a = first.get();
+            var b = second.get();
+            assertEquals(1, java.util.stream.Stream.of(a, b)
+                    .filter(response -> response.getDecision() == LendingDecision.INVEST).count());
+            assertEquals(1, java.util.stream.Stream.of(a, b)
+                    .filter(response -> response.getDecision() == LendingDecision.SKIP).count());
+            verify(evaluationRepository, times(2)).claimLoan(10L, "LOAN-1", "SESSION-1");
+            verify(evaluationRepository, times(1)).save(any());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private BorrowerProfile profile() {
