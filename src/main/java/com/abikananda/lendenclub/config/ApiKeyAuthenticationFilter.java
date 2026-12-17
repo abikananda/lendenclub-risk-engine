@@ -65,7 +65,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("timestamp", OffsetDateTime.now().toString());
             body.put("status", HttpServletResponse.SC_UNAUTHORIZED);
-            body.put("error", "UNAUTHORIZED");
+            body.put("errorCode", "UNAUTHORIZED");
             body.put("message", "Missing or invalid backend API key");
             body.put("path", request.getRequestURI());
             body.put("correlationId", correlationId);
