@@ -74,8 +74,6 @@ class InvestmentServiceTest {
         BorrowerSnapshot snapshot = BorrowerSnapshot.builder().borrowerProfile(profile).build();
 
         when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
-        when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
-                "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
         when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.empty());
         when(evaluationRepository.findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
                 "SESSION-1", "LOAN-1", com.abikananda.lendenclub.domain.LendingDecision.INVEST))
