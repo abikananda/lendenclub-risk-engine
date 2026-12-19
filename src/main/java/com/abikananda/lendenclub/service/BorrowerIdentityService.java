@@ -15,6 +15,7 @@ import java.time.Year;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.text.Normalizer;
 import java.util.Objects;
 
 @Service
@@ -124,7 +125,12 @@ public class BorrowerIdentityService {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("Borrower name is required for identity tracking");
         }
-        return value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return Normalizer.normalize(value, Normalizer.Form.NFKD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                .trim()
+                .replaceAll("\\s+", " ");
     }
 
     static String normalizeOptional(String value) {
