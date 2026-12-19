@@ -19,7 +19,7 @@ public class BorrowerEvaluateRequest {
     @NotBlank
     private String loanId;
 
-    private String borrowerName;
+    @NotBlank\n    private String borrowerName;
 
     @NotNull
     private Integer creditScore;
