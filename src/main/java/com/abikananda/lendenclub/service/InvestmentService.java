@@ -1,6 +1,6 @@
 package com.abikananda.lendenclub.service;
 
-import com.abikananda.lendenclub.domain.InvestmentStatus;
+import com.abikananda.lendenclub.domain.InvestmentStatus;\nimport com.abikananda.lendenclub.domain.LendingDecision;
 import com.abikananda.lendenclub.dto.InvestmentResponse;
 import com.abikananda.lendenclub.dto.InvestmentStatusRequest;
 import com.abikananda.lendenclub.dto.InvestmentSummaryResponse;
@@ -83,11 +83,21 @@ public class InvestmentService {
             }
         }
 
-        if (req.getStatus() == InvestmentStatus.SUCCESS
-                && evaluationRepository.markInvested(
-                        session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
-            throw new InvestmentConflictException(
-                    "Loan has no unspent approval for this lender and session; reconcile before recording success");
+        if (req.getStatus() == InvestmentStatus.SUCCESS) {
+            var approval = evaluationRepository
+                    .findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                            req.getSessionId(), req.getLoanId(), LendingDecision.INVEST);
+            if (approval.isEmpty()
+                    || approval.get().getInvestmentAmount() == null
+                    || approval.get().getInvestmentAmount().compareTo(req.getInvestmentAmount()) != 0) {
+                throw new InvestmentConflictException(
+                        "Investment amount does not match the approved amount for this lender and loan");
+            }
+            if (evaluationRepository.markInvested(
+                    session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
+                throw new InvestmentConflictException(
+                        "Loan has no unspent approval for this lender and session; reconcile before recording success");
+            }
         }
 
         BorrowerProfile borrowerProfile = snapshotRepository
