@@ -89,6 +89,15 @@ public class BorrowerIdentityService {
     }
 
     @Transactional
+    public BorrowerProfile lockForExposureCheck(BorrowerProfile profile) {
+        if (profile == null || profile.getId() == null) {
+            throw new IllegalStateException("Borrower identity is required for exposure validation");
+        }
+        return repository.findByIdForUpdate(profile.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Borrower profile not found: " + profile.getId()));
+    }
+
+    @Transactional
     public BorrowerProfile recordSuccessfulInvestment(BorrowerProfile profile, BigDecimal amount) {
         if (profile == null || profile.getId() == null || amount == null) return profile;
 
