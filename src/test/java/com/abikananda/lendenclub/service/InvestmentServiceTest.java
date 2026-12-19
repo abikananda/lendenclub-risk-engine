@@ -77,6 +77,10 @@ class InvestmentServiceTest {
         when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
                 "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
         when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.empty());
+        when(evaluationRepository.findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                "SESSION-1", "LOAN-1", com.abikananda.lendenclub.domain.LendingDecision.INVEST))
+                .thenReturn(Optional.of(com.abikananda.lendenclub.entity.BorrowerEvaluation.builder()
+                        .investmentAmount(new BigDecimal("250.00")).build()));
         when(evaluationRepository.markInvested(10L, "LOAN-1", "SESSION-1")).thenReturn(1);
         when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
                 .thenReturn(Optional.of(snapshot));
@@ -129,6 +133,26 @@ class InvestmentServiceTest {
         verify(sessionService, never()).recordInvestmentResult(isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
         verify(borrowerIdentityService, never()).recordSuccessfulInvestment(any(), any());
         verify(auditService, never()).logEvent(any(), any(), any(), any());
+    }
+
+    @Test
+    void successStatusMustMatchTheAmountApprovedByRiskEngine() {
+        LendingSession session = LendingSession.builder()
+                .sessionId("SESSION-1").lender(Lender.builder().id(10L).build()).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
+        when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.empty());
+        when(evaluationRepository.findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                "SESSION-1", "LOAN-1", com.abikananda.lendenclub.domain.LendingDecision.INVEST))
+                .thenReturn(Optional.of(com.abikananda.lendenclub.entity.BorrowerEvaluation.builder()
+                        .investmentAmount(new BigDecimal("250.00")).build()));
+
+        assertThrows(InvestmentConflictException.class,
+                () -> service.recordStatus(request("SESSION-1", "EXT-1", InvestmentStatus.SUCCESS)));
+
+        verify(evaluationRepository, never()).markInvested(any(), any(), any());
+        verify(investmentRepository, never()).save(any());
     }
 
     @Test
@@ -197,6 +221,10 @@ class InvestmentServiceTest {
         LendingSession session = LendingSession.builder()
                 .sessionId("SESSION-2").lender(Lender.builder().id(10L).build()).build();
         when(sessionService.requireActiveSessionForUpdate("SESSION-2")).thenReturn(session);
+        when(evaluationRepository.findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                "SESSION-2", "LOAN-1", com.abikananda.lendenclub.domain.LendingDecision.INVEST))
+                .thenReturn(Optional.of(com.abikananda.lendenclub.entity.BorrowerEvaluation.builder()
+                        .investmentAmount(new BigDecimal("250.00")).build()));
         when(evaluationRepository.markInvested(10L, "LOAN-1", "SESSION-2")).thenReturn(0);
 
         assertThrows(InvestmentConflictException.class,
