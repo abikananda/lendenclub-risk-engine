@@ -1,6 +1,7 @@
 package com.abikananda.lendenclub.service;
 
-import com.abikananda.lendenclub.domain.InvestmentStatus;\nimport com.abikananda.lendenclub.domain.LendingDecision;
+import com.abikananda.lendenclub.domain.InvestmentStatus;
+import com.abikananda.lendenclub.domain.LendingDecision;
 import com.abikananda.lendenclub.dto.InvestmentResponse;
 import com.abikananda.lendenclub.dto.InvestmentStatusRequest;
 import com.abikananda.lendenclub.dto.InvestmentSummaryResponse;
