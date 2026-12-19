@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
+import java.util.Optional;\nimport java.util.Objects;
 
 @Service
 public class InvestmentService {
@@ -61,9 +61,11 @@ public class InvestmentService {
                     .findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
                             req.getSessionId(), req.getLoanId(), InvestmentStatus.SUCCESS);
             if (existingSuccess.isPresent()) {
+                Investment existing = existingSuccess.get();
+                assertSameInvestmentRequest(existing, req);
                 log.info("Idempotent SUCCESS ignored for sessionId={} loanId={}",
                         req.getSessionId(), req.getLoanId());
-                return mapToResponse(existingSuccess.get());
+                return mapToResponse(existing);
             }
         }
 
@@ -75,6 +77,7 @@ public class InvestmentService {
                         || !previous.getLoanId().equals(req.getLoanId())) {
                     throw new InvestmentConflictException("External investment ID already belongs to a different session or loan");
                 }
+                assertSameInvestmentRequest(previous, req);
                 log.info("Idempotent duplicate ignored for externalInvestmentId={}", req.getExternalInvestmentId());
                 return mapToResponse(previous);
             }
@@ -145,6 +148,19 @@ public class InvestmentService {
 
     public Page<Investment> getRecentInvestments(Pageable pageable) {
         return investmentRepository.findAllByOrderByRequestedAtDesc(pageable);
+    }
+
+    private void assertSameInvestmentRequest(Investment existing, InvestmentStatusRequest request) {
+        boolean sameAmount = existing.getRequestedAmount() != null
+                && request.getInvestmentAmount() != null
+                && existing.getRequestedAmount().compareTo(request.getInvestmentAmount()) == 0;
+        boolean sameStatus = existing.getStatus() == request.getStatus();
+        boolean sameExternalId = Objects.equals(
+                existing.getExternalInvestmentId(), request.getExternalInvestmentId());
+        if (!sameAmount || !sameStatus || !sameExternalId) {
+            throw new InvestmentConflictException(
+                    "Conflicting duplicate investment status request; amount, status and external investment ID must match the original record");
+        }
     }
 
     private InvestmentResponse mapToResponse(Investment i) {
