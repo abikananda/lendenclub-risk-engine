@@ -31,7 +31,7 @@ class BorrowerEvaluateRequestValidationTest {
     void invalidRequiredFinancialInputsAreRejected() {
         BorrowerEvaluateRequest request = validRequest();
         request.setSessionId(" ");
-        request.setLoanId("");
+        request.setLoanId("");\n        request.setBorrowerName(" ");
         request.setIncome(BigDecimal.ZERO);
         request.setLoanAmount(new BigDecimal("-1"));
         request.setInterestRate(BigDecimal.ZERO);
@@ -42,7 +42,7 @@ class BorrowerEvaluateRequestValidationTest {
 
         var violations = validator.validate(request);
 
-        assertEquals(8, violations.size());
+        assertEquals(9, violations.size());
     }
 
     private BorrowerEvaluateRequest validRequest() {
