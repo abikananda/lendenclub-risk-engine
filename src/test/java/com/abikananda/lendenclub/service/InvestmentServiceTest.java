@@ -132,6 +132,44 @@ class InvestmentServiceTest {
     }
 
     @Test
+    void duplicateSuccessWithDifferentAmountIsRejectedInsteadOfSilentlyAccepted() {
+        LendingSession session = LendingSession.builder()
+                .sessionId("SESSION-1").lender(Lender.builder().id(10L).build()).build();
+        Investment existing = Investment.builder()
+                .id(99L).loanId("LOAN-1").sessionId("SESSION-1")
+                .requestedAmount(new BigDecimal("250.00"))
+                .status(InvestmentStatus.SUCCESS).externalInvestmentId("EXT-1").build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.of(existing));
+
+        InvestmentStatusRequest conflicting = request("SESSION-1", "EXT-1", InvestmentStatus.SUCCESS);
+        conflicting.setInvestmentAmount(new BigDecimal("500.00"));
+
+        assertThrows(InvestmentConflictException.class, () -> service.recordStatus(conflicting));
+        verify(investmentRepository, never()).save(any());
+        verify(sessionService, never()).recordInvestmentResult(isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+    }
+
+    @Test
+    void reusedExternalIdWithDifferentStatusIsRejected() {
+        LendingSession session = LendingSession.builder()
+                .sessionId("SESSION-1").lender(Lender.builder().id(10L).build()).build();
+        Investment existing = Investment.builder()
+                .id(99L).loanId("LOAN-1").sessionId("SESSION-1")
+                .requestedAmount(new BigDecimal("250.00"))
+                .status(InvestmentStatus.SUCCESS).externalInvestmentId("EXT-1").build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
+        when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.of(existing));
+
+        assertThrows(InvestmentConflictException.class,
+                () -> service.recordStatus(request("SESSION-1", "EXT-1", InvestmentStatus.FAILED)));
+        verify(investmentRepository, never()).save(any());
+    }
+
+    @Test
     void duplicateExternalIdFromDifferentSessionIsRejected() {
         LendingSession session = LendingSession.builder()
                 .sessionId("SESSION-2")
