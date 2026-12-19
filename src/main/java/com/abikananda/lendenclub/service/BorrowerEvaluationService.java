@@ -270,9 +270,11 @@ public class BorrowerEvaluationService {
                     req.getSessionId(), req.getLoanId(), profile.getId(), profile.getPublicId());
             return profile;
         } catch (Exception e) {
-            log.error("sessionId={} loanId={} Failed to save borrower snapshot/identity: {}",
-                    req.getSessionId(), req.getLoanId(), e.getMessage());
-            return null;
+            log.error("sessionId={} loanId={} Failed to save borrower snapshot/identity; evaluation is blocked",
+                    req.getSessionId(), req.getLoanId(), e);
+            throw new IllegalStateException(
+                    "Borrower identity/snapshot persistence failed; refusing to evaluate or approve loanId="
+                            + req.getLoanId(), e);
         }
     }
 
