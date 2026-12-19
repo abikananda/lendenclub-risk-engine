@@ -141,6 +141,49 @@ class DroolsEvaluationServiceTest {
     }
 
     @Test
+    void bulkLendersAcceptsExactLoanToIncomeBoundary() {
+        BorrowerFact fact = BorrowerFact.builder()
+                .loanId("LOA-BULK-BOUNDARY")
+                .creditScore(620)
+                .lendenScore(760)
+                .income(new BigDecimal("30000"))
+                .loanAmount(new BigDecimal("27000"))
+                .interestRate(new BigDecimal("36.48"))
+                .tenure(4)
+                .emi(new BigDecimal("6750"))
+                .age(35)
+                .borrowerType("SALARIED")
+                .repeated(false)
+                .build();
+
+        EvaluationResult result = droolsService.evaluateSpecificRule(fact, "LS-TEST", "Bulk Lenders");
+
+        assertEquals(LendingDecision.INVEST, result.getDecision());
+        assertEquals(new BigDecimal("250.00"), result.getInvestmentAmount());
+    }
+
+    @Test
+    void bulkLendersRejectsLoanToIncomeRatioJustAboveBoundary() {
+        BorrowerFact fact = BorrowerFact.builder()
+                .loanId("LOA-BULK-ABOVE-BOUNDARY")
+                .creditScore(620)
+                .lendenScore(760)
+                .income(new BigDecimal("30000"))
+                .loanAmount(new BigDecimal("27001"))
+                .interestRate(new BigDecimal("36.48"))
+                .tenure(4)
+                .emi(new BigDecimal("6750.25"))
+                .age(35)
+                .borrowerType("SALARIED")
+                .repeated(false)
+                .build();
+
+        EvaluationResult result = droolsService.evaluateSpecificRule(fact, "LS-TEST", "Bulk Lenders");
+
+        assertNull(result.getDecision());
+    }
+
+    @Test
     void repaymentRulesRequireMatchingFrequency() {
         BorrowerFact fact = BorrowerFact.builder().loanId("FREQUENCY-1")
                 .creditScore(760).lendenScore(800).income(new BigDecimal("80000"))
