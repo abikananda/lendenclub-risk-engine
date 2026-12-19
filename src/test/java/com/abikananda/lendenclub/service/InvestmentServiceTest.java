@@ -148,8 +148,10 @@ class InvestmentServiceTest {
                 .thenReturn(Optional.of(com.abikananda.lendenclub.entity.BorrowerEvaluation.builder()
                         .investmentAmount(new BigDecimal("250.00")).build()));
 
-        assertThrows(InvestmentConflictException.class,
-                () -> service.recordStatus(request("SESSION-1", "EXT-1", InvestmentStatus.SUCCESS)));
+        InvestmentStatusRequest mismatched = request("SESSION-1", "EXT-1", InvestmentStatus.SUCCESS);
+        mismatched.setInvestmentAmount(new BigDecimal("500.00"));
+
+        assertThrows(InvestmentConflictException.class, () -> service.recordStatus(mismatched));
 
         verify(evaluationRepository, never()).markInvested(any(), any(), any());
         verify(investmentRepository, never()).save(any());
