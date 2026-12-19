@@ -36,6 +36,10 @@ backend:
 risk-engine:
   version: ${RISK_ENGINE_VERSION:1.0.0}
   rules-version: ${RISK_RULES_VERSION:2026-08-28}
+  exposure:
+    # Per-borrower lifetime successful lending plus pending initiated investments.
+    # Set to a value appropriate for the lender's portfolio; zero is not a valid cap.
+    max-per-borrower: ${MAX_BORROWER_EXPOSURE:50000.00}
   ai:
     enabled: ${AI_ENABLED:false}
     provider: ${AI_PROVIDER:noop}
