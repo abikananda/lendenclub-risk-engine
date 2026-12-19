@@ -109,6 +109,22 @@ class BorrowerEvaluationServiceTest {
     }
 
     @Test
+    void borrowerIdentityPersistenceFailureFailsClosedBeforeDroolsOrApprovalClaim() {
+        when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
+                .thenThrow(new IllegalStateException("database unavailable"));
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () -> service.evaluateSpecificRule(request(), "Bulk Lenders"));
+
+        verify(droolsService, never()).evaluateSpecificRule(any(), any(), any());
+        verify(aiRiskService, never()).evaluate(any());
+        verify(evaluationRepository, never()).claimLoan(any(), any(), any());
+        verify(evaluationRepository, never()).save(any());
+        verify(snapshotRepository, never()).save(any());
+    }
+
+    @Test
     void trustedRuleDerivesTrustedFlagFromRegistryInsteadOfRequestPayload() {
         BorrowerEvaluateRequest request = request();
         request.setTrusted(false);

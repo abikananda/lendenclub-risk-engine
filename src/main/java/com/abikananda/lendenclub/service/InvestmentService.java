@@ -1,6 +1,7 @@
 package com.abikananda.lendenclub.service;
 
 import com.abikananda.lendenclub.domain.InvestmentStatus;
+import com.abikananda.lendenclub.domain.LendingDecision;
 import com.abikananda.lendenclub.dto.InvestmentResponse;
 import com.abikananda.lendenclub.dto.InvestmentStatusRequest;
 import com.abikananda.lendenclub.dto.InvestmentSummaryResponse;
@@ -22,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
 
 @Service
 public class InvestmentService {
@@ -61,9 +63,11 @@ public class InvestmentService {
                     .findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
                             req.getSessionId(), req.getLoanId(), InvestmentStatus.SUCCESS);
             if (existingSuccess.isPresent()) {
+                Investment existing = existingSuccess.get();
+                assertSameInvestmentRequest(existing, req);
                 log.info("Idempotent SUCCESS ignored for sessionId={} loanId={}",
                         req.getSessionId(), req.getLoanId());
-                return mapToResponse(existingSuccess.get());
+                return mapToResponse(existing);
             }
         }
 
@@ -75,16 +79,27 @@ public class InvestmentService {
                         || !previous.getLoanId().equals(req.getLoanId())) {
                     throw new InvestmentConflictException("External investment ID already belongs to a different session or loan");
                 }
+                assertSameInvestmentRequest(previous, req);
                 log.info("Idempotent duplicate ignored for externalInvestmentId={}", req.getExternalInvestmentId());
                 return mapToResponse(previous);
             }
         }
 
-        if (req.getStatus() == InvestmentStatus.SUCCESS
-                && evaluationRepository.markInvested(
-                        session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
-            throw new InvestmentConflictException(
-                    "Loan has no unspent approval for this lender and session; reconcile before recording success");
+        if (req.getStatus() == InvestmentStatus.SUCCESS) {
+            var approval = evaluationRepository
+                    .findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                            req.getSessionId(), req.getLoanId(), LendingDecision.INVEST);
+            if (approval.isEmpty()
+                    || approval.get().getInvestmentAmount() == null
+                    || approval.get().getInvestmentAmount().compareTo(req.getInvestmentAmount()) != 0) {
+                throw new InvestmentConflictException(
+                        "Investment amount does not match the approved amount for this lender and loan");
+            }
+            if (evaluationRepository.markInvested(
+                    session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
+                throw new InvestmentConflictException(
+                        "Loan has no unspent approval for this lender and session; reconcile before recording success");
+            }
         }
 
         BorrowerProfile borrowerProfile = snapshotRepository
@@ -145,6 +160,19 @@ public class InvestmentService {
 
     public Page<Investment> getRecentInvestments(Pageable pageable) {
         return investmentRepository.findAllByOrderByRequestedAtDesc(pageable);
+    }
+
+    private void assertSameInvestmentRequest(Investment existing, InvestmentStatusRequest request) {
+        boolean sameAmount = existing.getRequestedAmount() != null
+                && request.getInvestmentAmount() != null
+                && existing.getRequestedAmount().compareTo(request.getInvestmentAmount()) == 0;
+        boolean sameStatus = existing.getStatus() == request.getStatus();
+        boolean sameExternalId = Objects.equals(
+                existing.getExternalInvestmentId(), request.getExternalInvestmentId());
+        if (!sameAmount || !sameStatus || !sameExternalId) {
+            throw new InvestmentConflictException(
+                    "Conflicting duplicate investment status request; amount, status and external investment ID must match the original record");
+        }
     }
 
     private InvestmentResponse mapToResponse(Investment i) {
