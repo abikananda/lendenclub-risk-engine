@@ -184,8 +184,6 @@ class InvestmentServiceTest {
                 .requestedAmount(new BigDecimal("250.00"))
                 .status(InvestmentStatus.SUCCESS).externalInvestmentId("EXT-1").build();
         when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
-        when(investmentRepository.findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
-                "SESSION-1", "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
         when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.of(existing));
 
         assertThrows(InvestmentConflictException.class,
