@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Objects;
@@ -116,7 +117,7 @@ public class InvestmentService {
                 .status(req.getStatus())
                 .externalInvestmentId(req.getExternalInvestmentId())
                 .failureReason(req.getMessage())
-                .completedAt(req.getStatus() == InvestmentStatus.SUCCESS ? OffsetDateTime.now() : null)
+                .completedAt(req.getStatus() == InvestmentStatus.SUCCESS ? OffsetDateTime.now(ZoneOffset.UTC) : null)
                 .build();
 
         investment = investmentRepository.save(investment);
@@ -141,7 +142,8 @@ public class InvestmentService {
     }
 
     public InvestmentSummaryResponse getSummaryData() {
-        OffsetDateTime startOfDay = OffsetDateTime.now(ZoneOffset.UTC).toLocalDate().atStartOfDay().atOffset(ZoneOffset.UTC);
+        OffsetDateTime startOfDay = OffsetDateTime.now(ZoneId.of("Asia/Kolkata"))
+                .toLocalDate().atStartOfDay(ZoneId.of("Asia/Kolkata")).toOffsetDateTime();
 
         return InvestmentSummaryResponse.builder()
                 .totalInvestments(investmentRepository.count())
