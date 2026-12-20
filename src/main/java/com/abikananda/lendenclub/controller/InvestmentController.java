@@ -37,6 +37,13 @@ public class InvestmentController {
         return ResponseEntity.ok(investmentService.getInvestmentsForLoan(loanId));
     }
 
+    @GetMapping("/unresolved")
+    public ResponseEntity<Page<Investment>> getUnresolvedInvestments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(investmentService.getUnresolvedInvestments(PageRequest.of(page, size)));
+    }
+
     @GetMapping("/recent")
     public ResponseEntity<Page<Investment>> getRecentInvestments(
             @RequestParam(defaultValue = "0") int page,

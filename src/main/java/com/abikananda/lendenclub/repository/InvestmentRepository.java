@@ -16,19 +16,32 @@ public interface InvestmentRepository extends JpaRepository<Investment, Long> {
     Optional<Investment> findByExternalInvestmentId(String externalInvestmentId);
     Optional<Investment> findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
             String sessionId, String loanId, InvestmentStatus status);
+    Optional<Investment> findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+            Long lenderId, String loanId, InvestmentStatus status);
     boolean existsByLender_IdAndLoanIdAndStatus(Long lenderId, String loanId, InvestmentStatus status);
+
+    @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.lender.id = :lenderId AND i.status IN :statuses")
+    BigDecimal sumAmountByLenderAndStatuses(@Param("lenderId") Long lenderId,
+                                            @Param("statuses") List<InvestmentStatus> statuses);
 
     @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.borrowerProfile.id = :borrowerProfileId AND i.status = :status")
     BigDecimal sumAmountByBorrowerProfileAndStatus(@Param("borrowerProfileId") Long borrowerProfileId,
                                                    @Param("status") InvestmentStatus status);
     List<Investment> findByLoanId(String loanId);
     Page<Investment> findAllByOrderByRequestedAtDesc(Pageable pageable);
+    Page<Investment> findAllByStatusInOrderByRequestedAtDesc(List<InvestmentStatus> statuses, Pageable pageable);
     
     @Query("SELECT COUNT(i) FROM Investment i WHERE i.sessionId = :sessionId")
     long countBySessionId(@Param("sessionId") String sessionId);
 
     @Query("SELECT COUNT(i) FROM Investment i WHERE i.status = :status")
     long countByStatus(@Param("status") InvestmentStatus status);
+
+    @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.status = :status")
+    BigDecimal sumAmountByStatus(@Param("status") InvestmentStatus status);
+
+    @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.lender.id = :lenderId AND i.status = 'SUCCESS'")
+    BigDecimal sumSuccessfulAmountByLender(@Param("lenderId") Long lenderId);
 
     @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.status = 'SUCCESS'")
     BigDecimal sumTotalSuccessfulAmount();

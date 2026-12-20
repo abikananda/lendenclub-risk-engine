@@ -15,6 +15,8 @@ public class InvestmentSummaryResponse {
     private long successfulInvestments;
     private long failedInvestments;
     private long pendingInvestments;
+    private long unknownInvestments;
+    private BigDecimal unknownInvestmentAmount;
     private BigDecimal totalAmountInvested;
     private long todayInvestmentCount;
     private BigDecimal todayInvestmentAmount;

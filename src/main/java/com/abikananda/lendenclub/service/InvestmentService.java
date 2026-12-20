@@ -59,6 +59,62 @@ public class InvestmentService {
 
         LendingSession session = sessionService.requireActiveSessionForUpdate(req.getSessionId());
 
+        // An initiated loan is a live reservation. Treat a repeat from the same session
+        // as idempotent and reject a competing session instead of creating a second row.
+        if (req.getStatus() == InvestmentStatus.INITIATED) {
+            Optional<Investment> pending = investmentRepository
+                    .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                            session.getLender().getId(), req.getLoanId(), InvestmentStatus.INITIATED);
+            if (pending.isPresent()) {
+                Investment existing = pending.get();
+                if (!existing.getSessionId().equals(req.getSessionId())) {
+                    throw new InvestmentConflictException(
+                            "Loan already has a pending investment for this lender; reconcile it before retrying");
+                }
+                assertSameInvestmentRequest(existing, req);
+                return mapToResponse(existing);
+            }
+            if (investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                    session.getLender().getId(), req.getLoanId(), InvestmentStatus.UNKNOWN).isPresent()) {
+                throw new InvestmentConflictException(
+                        "Loan has an unresolved UNKNOWN investment for this lender; reconcile it before retrying");
+            }
+        }
+
+        if (req.getStatus() != InvestmentStatus.SUCCESS
+                && investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                        session.getLender().getId(), req.getLoanId(), InvestmentStatus.SUCCESS).isPresent()) {
+            throw new InvestmentConflictException(
+                    "Loan is already recorded as SUCCESS for this lender; conflicting status transition rejected");
+        }
+
+        Optional<Investment> pendingForTransition = Optional.empty();
+        if (req.getStatus() != InvestmentStatus.INITIATED) {
+            pendingForTransition = investmentRepository
+                    .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                            session.getLender().getId(), req.getLoanId(), InvestmentStatus.INITIATED);
+            if (pendingForTransition.isEmpty()) {
+                pendingForTransition = investmentRepository
+                        .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                                session.getLender().getId(), req.getLoanId(), InvestmentStatus.UNKNOWN);
+            }
+            if (pendingForTransition.isPresent()) {
+                Investment pending = pendingForTransition.get();
+                if (!pending.getSessionId().equals(req.getSessionId())) {
+                    throw new InvestmentConflictException(
+                            "Unresolved investment belongs to another session; reconcile it before changing status");
+                }
+                if (pending.getRequestedAmount() == null
+                        || pending.getRequestedAmount().compareTo(req.getInvestmentAmount()) != 0) {
+                    throw new InvestmentConflictException(
+                            "Investment amount differs from the unresolved reservation; refusing status transition");
+                }
+                if (pending.getStatus() == req.getStatus()) {
+                    return mapToResponse(pending);
+                }
+            }
+        }
+
         if (req.getStatus() == InvestmentStatus.SUCCESS) {
             Optional<Investment> existingSuccess = investmentRepository
                     .findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
@@ -108,6 +164,35 @@ public class InvestmentService {
                 .map(snapshot -> snapshot.getBorrowerProfile())
                 .orElse(null);
 
+        // Complete the original reservation in place. Keeping one row per loan prevents
+        // INITIATED exposure from being counted again after SUCCESS/UNKNOWN reconciliation.
+        if (pendingForTransition.isPresent()) {
+            Investment pending = pendingForTransition.get();
+            pending.setStatus(req.getStatus());
+            pending.setExternalInvestmentId(req.getExternalInvestmentId());
+            pending.setFailureReason(req.getMessage());
+            pending.setCompletedAt(req.getStatus() == InvestmentStatus.SUCCESS
+                    ? OffsetDateTime.now(ZoneOffset.UTC) : null);
+            Investment transitioned = investmentRepository.save(pending);
+
+            boolean success = req.getStatus() == InvestmentStatus.SUCCESS;
+            if (req.getStatus() != InvestmentStatus.UNKNOWN && req.getStatus() != InvestmentStatus.INITIATED) {
+                sessionService.recordInvestmentResult(session, success, req.getInvestmentAmount());
+            }
+            if (req.getStatus() == InvestmentStatus.FAILED
+                    || req.getStatus() == InvestmentStatus.CANCELLED
+                    || req.getStatus() == InvestmentStatus.REJECTED) {
+                evaluationRepository.releaseLoanClaim(
+                        session.getLender().getId(), req.getLoanId(), req.getSessionId());
+            }
+            if (success && borrowerProfile != null) {
+                borrowerIdentityService.recordSuccessfulInvestment(borrowerProfile, req.getInvestmentAmount());
+            }
+            auditService.logEvent("INVESTMENT_STATUS", req.getSessionId(), req.getLoanId(),
+                    "Transitioned INITIATED to " + req.getStatus() + " Amount=" + req.getInvestmentAmount());
+            return mapToResponse(transitioned);
+        }
+
         Investment investment = Investment.builder()
                 .loanId(req.getLoanId())
                 .sessionId(req.getSessionId())
@@ -123,7 +208,17 @@ public class InvestmentService {
         investment = investmentRepository.save(investment);
 
         boolean isSuccess = req.getStatus() == InvestmentStatus.SUCCESS;
-        sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
+        // UNKNOWN is not a failure or success: the platform outcome must be reconciled.
+        // Do not distort success/failure counters while preserving the unresolved record.
+        if (req.getStatus() != InvestmentStatus.UNKNOWN && req.getStatus() != InvestmentStatus.INITIATED) {
+            sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
+        }
+        if (req.getStatus() == InvestmentStatus.FAILED
+                || req.getStatus() == InvestmentStatus.CANCELLED
+                || req.getStatus() == InvestmentStatus.REJECTED) {
+            evaluationRepository.releaseLoanClaim(
+                    session.getLender().getId(), req.getLoanId(), req.getSessionId());
+        }
 
         if (isSuccess && borrowerProfile != null) {
             borrowerIdentityService.recordSuccessfulInvestment(borrowerProfile, req.getInvestmentAmount());
@@ -150,6 +245,8 @@ public class InvestmentService {
                 .successfulInvestments(investmentRepository.countByStatus(InvestmentStatus.SUCCESS))
                 .failedInvestments(investmentRepository.countByStatus(InvestmentStatus.FAILED))
                 .pendingInvestments(investmentRepository.countByStatus(InvestmentStatus.INITIATED))
+                .unknownInvestments(investmentRepository.countByStatus(InvestmentStatus.UNKNOWN))
+                .unknownInvestmentAmount(investmentRepository.sumAmountByStatus(InvestmentStatus.UNKNOWN))
                 .totalAmountInvested(investmentRepository.sumTotalSuccessfulAmount())
                 .todayInvestmentCount(investmentRepository.countTodaySuccessful(startOfDay))
                 .todayInvestmentAmount(investmentRepository.sumTodaySuccessfulAmount(startOfDay))
@@ -162,6 +259,11 @@ public class InvestmentService {
 
     public Page<Investment> getRecentInvestments(Pageable pageable) {
         return investmentRepository.findAllByOrderByRequestedAtDesc(pageable);
+    }
+
+    public Page<Investment> getUnresolvedInvestments(Pageable pageable) {
+        return investmentRepository.findAllByStatusInOrderByRequestedAtDesc(
+                List.of(InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN), pageable);
     }
 
     private void assertSameInvestmentRequest(Investment existing, InvestmentStatusRequest request) {
