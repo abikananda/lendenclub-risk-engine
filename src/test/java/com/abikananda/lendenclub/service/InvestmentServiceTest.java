@@ -270,6 +270,25 @@ class InvestmentServiceTest {
     }
 
     @Test
+    void summaryIncludesUnresolvedInvestmentCountAndAmount() {
+        when(investmentRepository.count()).thenReturn(3L);
+        when(investmentRepository.countByStatus(InvestmentStatus.SUCCESS)).thenReturn(1L);
+        when(investmentRepository.countByStatus(InvestmentStatus.FAILED)).thenReturn(0L);
+        when(investmentRepository.countByStatus(InvestmentStatus.INITIATED)).thenReturn(0L);
+        when(investmentRepository.countByStatus(InvestmentStatus.UNKNOWN)).thenReturn(2L);
+        when(investmentRepository.sumAmountByStatus(InvestmentStatus.UNKNOWN))
+                .thenReturn(new BigDecimal("500.00"));
+        when(investmentRepository.sumTotalSuccessfulAmount()).thenReturn(new BigDecimal("250.00"));
+        when(investmentRepository.countTodaySuccessful(any())).thenReturn(1L);
+        when(investmentRepository.sumTodaySuccessfulAmount(any())).thenReturn(new BigDecimal("250.00"));
+
+        var summary = service.getSummaryData();
+
+        assertEquals(2L, summary.getUnknownInvestments());
+        assertEquals(0, new BigDecimal("500.00").compareTo(summary.getUnknownInvestmentAmount()));
+    }
+
+    @Test
     void unknownOutcomeIsPersistedWithoutCountingAsSuccessOrFailure() {
         LendingSession session = LendingSession.builder()
                 .sessionId("SESSION-1").lender(Lender.builder().id(10L).build()).build();
