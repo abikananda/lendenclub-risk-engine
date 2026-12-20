@@ -74,6 +74,18 @@ public class InvestmentService {
                 assertSameInvestmentRequest(existing, req);
                 return mapToResponse(existing);
             }
+            if (investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                    session.getLender().getId(), req.getLoanId(), InvestmentStatus.UNKNOWN).isPresent()) {
+                throw new InvestmentConflictException(
+                        "Loan has an unresolved UNKNOWN investment for this lender; reconcile it before retrying");
+            }
+        }
+
+        if (req.getStatus() != InvestmentStatus.SUCCESS
+                && investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                        session.getLender().getId(), req.getLoanId(), InvestmentStatus.SUCCESS).isPresent()) {
+            throw new InvestmentConflictException(
+                    "Loan is already recorded as SUCCESS for this lender; conflicting status transition rejected");
         }
 
         Optional<Investment> pendingForTransition = Optional.empty();
