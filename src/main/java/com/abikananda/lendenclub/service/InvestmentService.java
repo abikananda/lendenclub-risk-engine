@@ -171,6 +171,8 @@ public class InvestmentService {
                 .successfulInvestments(investmentRepository.countByStatus(InvestmentStatus.SUCCESS))
                 .failedInvestments(investmentRepository.countByStatus(InvestmentStatus.FAILED))
                 .pendingInvestments(investmentRepository.countByStatus(InvestmentStatus.INITIATED))
+                .unknownInvestments(investmentRepository.countByStatus(InvestmentStatus.UNKNOWN))
+                .unknownInvestmentAmount(investmentRepository.sumAmountByStatus(InvestmentStatus.UNKNOWN))
                 .totalAmountInvested(investmentRepository.sumTotalSuccessfulAmount())
                 .todayInvestmentCount(investmentRepository.countTodaySuccessful(startOfDay))
                 .todayInvestmentAmount(investmentRepository.sumTodaySuccessfulAmount(startOfDay))
