@@ -31,7 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -60,7 +59,8 @@ class BorrowerEvaluationServiceTest {
         when(sessionService.validateAndTouchSession("SESSION-1"))
                 .thenReturn(LendingSession.builder().lender(Lender.builder().id(10L).build()).build());
         when(lenderRepository.lockByIdForUpdate(10L)).thenReturn(Optional.of(Lender.builder().id(10L).build()));
-        when(investmentRepository.sumAmountByLenderAndStatuses(eq(10L), anyList())).thenReturn(BigDecimal.ZERO);
+        when(investmentRepository.sumSuccessfulAmountByLender(10L)).thenReturn(BigDecimal.ZERO);
+        when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
         service = new BorrowerEvaluationService(
                 sessionService,
                 droolsService,
@@ -207,8 +207,9 @@ class BorrowerEvaluationServiceTest {
         when(borrowerIdentityService.lockForExposureCheck(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
                 .thenReturn(BigDecimal.ZERO);
-        when(investmentRepository.sumAmountByLenderAndStatuses(eq(10L), anyList()))
+        when(investmentRepository.sumSuccessfulAmountByLender(10L))
                 .thenReturn(new BigDecimal("900.00"));
+        when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
         when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
                 .thenReturn(EvaluationResult.builder().decision(LendingDecision.INVEST)
                         .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250.00"))
