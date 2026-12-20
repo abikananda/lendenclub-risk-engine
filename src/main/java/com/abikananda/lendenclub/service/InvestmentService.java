@@ -140,7 +140,11 @@ public class InvestmentService {
         investment = investmentRepository.save(investment);
 
         boolean isSuccess = req.getStatus() == InvestmentStatus.SUCCESS;
-        sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
+        // UNKNOWN is not a failure or success: the platform outcome must be reconciled.
+        // Do not distort success/failure counters while preserving the unresolved record.
+        if (req.getStatus() != InvestmentStatus.UNKNOWN) {
+            sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
+        }
 
         if (isSuccess && borrowerProfile != null) {
             borrowerIdentityService.recordSuccessfulInvestment(borrowerProfile, req.getInvestmentAmount());
