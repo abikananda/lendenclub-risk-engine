@@ -167,6 +167,12 @@ public class InvestmentService {
             if (req.getStatus() != InvestmentStatus.UNKNOWN) {
                 sessionService.recordInvestmentResult(session, success, req.getInvestmentAmount());
             }
+            if (req.getStatus() == InvestmentStatus.FAILED
+                    || req.getStatus() == InvestmentStatus.CANCELLED
+                    || req.getStatus() == InvestmentStatus.REJECTED) {
+                evaluationRepository.releaseLoanClaim(
+                        session.getLender().getId(), req.getLoanId(), req.getSessionId());
+            }
             if (success && borrowerProfile != null) {
                 borrowerIdentityService.recordSuccessfulInvestment(borrowerProfile, req.getInvestmentAmount());
             }
@@ -194,6 +200,12 @@ public class InvestmentService {
         // Do not distort success/failure counters while preserving the unresolved record.
         if (req.getStatus() != InvestmentStatus.UNKNOWN) {
             sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
+        }
+        if (req.getStatus() == InvestmentStatus.FAILED
+                || req.getStatus() == InvestmentStatus.CANCELLED
+                || req.getStatus() == InvestmentStatus.REJECTED) {
+            evaluationRepository.releaseLoanClaim(
+                    session.getLender().getId(), req.getLoanId(), req.getSessionId());
         }
 
         if (isSuccess && borrowerProfile != null) {
