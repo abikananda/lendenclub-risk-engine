@@ -314,6 +314,62 @@ class InvestmentServiceTest {
                 "Status=UNKNOWN Amount=250.00");
     }
 
+    @Test
+    void successTransitionsTheExistingInitiatedReservationInsteadOfCreatingAnotherRow() {
+        Lender lender = Lender.builder().id(10L).username("test-user").build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-1").lender(lender).build();
+        BorrowerProfile profile = BorrowerProfile.builder().id(7L).publicId("profile-1")
+                .displayName("Test Borrower").normalizedName("test borrower").build();
+        Investment pending = Investment.builder().id(55L).loanId("LOAN-1").sessionId("SESSION-1")
+                .lender(lender).requestedAmount(new BigDecimal("250.00"))
+                .status(InvestmentStatus.INITIATED).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
+        when(investmentRepository.findByExternalInvestmentId("EXT-1")).thenReturn(Optional.empty());
+        when(evaluationRepository.findFirstBySessionIdAndLoanIdAndDecisionOrderByEvaluatedAtDesc(
+                "SESSION-1", "LOAN-1", com.abikananda.lendenclub.domain.LendingDecision.INVEST))
+                .thenReturn(Optional.of(com.abikananda.lendenclub.entity.BorrowerEvaluation.builder()
+                        .investmentAmount(new BigDecimal("250.00")).build()));
+        when(evaluationRepository.markInvested(10L, "LOAN-1", "SESSION-1")).thenReturn(1);
+        when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
+                .thenReturn(Optional.of(BorrowerSnapshot.builder().borrowerProfile(profile).build()));
+        when(investmentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = service.recordStatus(request("SESSION-1", "EXT-1", InvestmentStatus.SUCCESS));
+
+        assertEquals(55L, response.getId());
+        assertEquals(InvestmentStatus.SUCCESS, response.getStatus());
+        verify(investmentRepository).save(pending);
+        verify(sessionService).recordInvestmentResult(session, true, new BigDecimal("250.00"));
+        verify(borrowerIdentityService).recordSuccessfulInvestment(profile, new BigDecimal("250.00"));
+    }
+
+    @Test
+    void unknownTransitionsExistingInitiatedReservationWithoutCountingItAsFailure() {
+        Lender lender = Lender.builder().id(10L).username("test-user").build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-1").lender(lender).build();
+        Investment pending = Investment.builder().id(56L).loanId("LOAN-1").sessionId("SESSION-1")
+                .lender(lender).requestedAmount(new BigDecimal("250.00"))
+                .status(InvestmentStatus.INITIATED).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
+        when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
+                .thenReturn(Optional.empty());
+        when(investmentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        InvestmentStatusRequest request = request("SESSION-1", null, InvestmentStatus.UNKNOWN);
+        request.setMessage("Browser outcome uncertain; reconcile manually");
+        var response = service.recordStatus(request);
+
+        assertEquals(56L, response.getId());
+        assertEquals(InvestmentStatus.UNKNOWN, response.getStatus());
+        verify(investmentRepository).save(pending);
+        verify(sessionService, never()).recordInvestmentResult(
+                isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+    }
+
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
         return InvestmentStatusRequest.builder()
                 .sessionId(sessionId)
