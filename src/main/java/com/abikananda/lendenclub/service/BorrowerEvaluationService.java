@@ -14,6 +14,7 @@ import com.abikananda.lendenclub.entity.BorrowerSnapshot;
 import com.abikananda.lendenclub.repository.BorrowerEvaluationRepository;
 import com.abikananda.lendenclub.repository.InvestmentRepository;
 import com.abikananda.lendenclub.repository.BorrowerSnapshotRepository;
+import com.abikananda.lendenclub.repository.LenderRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,7 @@ public class BorrowerEvaluationService {
     private final BorrowerSnapshotRepository snapshotRepository;
     private final BorrowerEvaluationRepository evaluationRepository;
     private final InvestmentRepository investmentRepository;
+    private final LenderRepository lenderRepository;
     private final BorrowerIdentityService borrowerIdentityService;
     private final TrustedBorrowerService trustedBorrowerService;
     private final AuditService auditService;
@@ -49,6 +51,9 @@ public class BorrowerEvaluationService {
     @Value("${risk-engine.exposure.max-per-borrower:50000.00}")
     private BigDecimal maxBorrowerExposure = new BigDecimal("50000.00");
 
+    @Value("${risk-engine.exposure.max-per-lender:0.00}")
+    private BigDecimal maxLenderPortfolioExposure = BigDecimal.ZERO;
+
     public BorrowerEvaluationService(LendingSessionService sessionService,
                                      DroolsEvaluationService droolsService,
                                      AiRiskService aiRiskService,
@@ -56,6 +61,7 @@ public class BorrowerEvaluationService {
                                      BorrowerSnapshotRepository snapshotRepository,
                                      BorrowerEvaluationRepository evaluationRepository,
                                      InvestmentRepository investmentRepository,
+                                     LenderRepository lenderRepository,
                                      BorrowerIdentityService borrowerIdentityService,
                                      TrustedBorrowerService trustedBorrowerService,
                                      AuditService auditService,
@@ -68,6 +74,7 @@ public class BorrowerEvaluationService {
         this.snapshotRepository = snapshotRepository;
         this.evaluationRepository = evaluationRepository;
         this.investmentRepository = investmentRepository;
+        this.lenderRepository = lenderRepository;
         this.borrowerIdentityService = borrowerIdentityService;
         this.trustedBorrowerService = trustedBorrowerService;
         this.auditService = auditService;
@@ -170,6 +177,40 @@ public class BorrowerEvaluationService {
         EvaluationResult finalResult = hybridRiskDecisionService.apply(result, aiResult);
 
         if (finalResult.getDecision() == LendingDecision.INVEST) {
+            // Serialize the cap check per lender. The lock remains held until this
+            // evaluation transaction commits, preventing concurrent sessions from
+            // independently spending the same remaining portfolio capacity.
+            var lockedLender = lenderRepository.lockByIdForUpdate(session.getLender().getId());
+            if (lockedLender.isEmpty()) {
+                throw new IllegalStateException("Lender record could not be locked; refusing portfolio exposure approval");
+            }
+            if (maxLenderPortfolioExposure == null || maxLenderPortfolioExposure.signum() <= 0) {
+                auditService.logEvent("PORTFOLIO_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
+                        "MAX_LENDER_PORTFOLIO_EXPOSURE is missing or non-positive; lending is disabled");
+                return BorrowerEvaluateResponse.builder()
+                        .loanId(req.getLoanId()).sessionId(req.getSessionId())
+                        .decision(LendingDecision.SKIP).riskLevel(finalResult.getRiskLevel())
+                        .investmentAmount(BigDecimal.ZERO).rule(responseRule)
+                        .reason("Lender portfolio exposure limit is not configured; lending blocked").build();
+            }
+            BigDecimal lenderExposure = investmentRepository.sumAmountByLenderAndStatuses(
+                    session.getLender().getId(),
+                    List.of(InvestmentStatus.SUCCESS, InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN));
+            BigDecimal projectedLenderExposure = (lenderExposure == null ? BigDecimal.ZERO : lenderExposure)
+                    .add(finalResult.getInvestmentAmount());
+            if (projectedLenderExposure.compareTo(maxLenderPortfolioExposure) > 0) {
+                auditService.logEvent("PORTFOLIO_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
+                        "CurrentExposure=" + lenderExposure + " Proposed=" + finalResult.getInvestmentAmount()
+                                + " Limit=" + maxLenderPortfolioExposure);
+                return BorrowerEvaluateResponse.builder()
+                        .loanId(req.getLoanId()).sessionId(req.getSessionId())
+                        .decision(LendingDecision.SKIP).riskLevel(finalResult.getRiskLevel())
+                        .investmentAmount(BigDecimal.ZERO).rule(responseRule)
+                        .reason("Lender portfolio exposure limit exceeded: current=" + lenderExposure
+                                + ", proposed=" + finalResult.getInvestmentAmount()
+                                + ", configured limit=" + maxLenderPortfolioExposure).build();
+            }
+
             if (profile == null || finalResult.getInvestmentAmount() == null
                     || finalResult.getInvestmentAmount().signum() <= 0) {
                 auditService.logEvent("BORROWER_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
