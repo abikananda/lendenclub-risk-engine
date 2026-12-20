@@ -128,7 +128,7 @@ class BorrowerEvaluationServiceTest {
 
         verify(droolsService, never()).evaluateSpecificRule(any(), any(), any());
         verify(aiRiskService, never()).evaluate(any());
-        verify(evaluationRepository, never()).claimLoan(any(), any(), any());
+        verify(evaluationRepository, never()).claimLoan(any(), any(), any(), any());
         verify(evaluationRepository, never()).save(any());
         verify(snapshotRepository, never()).save(any());
     }
