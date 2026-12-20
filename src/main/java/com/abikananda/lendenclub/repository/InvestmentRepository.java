@@ -32,6 +32,9 @@ public interface InvestmentRepository extends JpaRepository<Investment, Long> {
     @Query("SELECT COUNT(i) FROM Investment i WHERE i.status = :status")
     long countByStatus(@Param("status") InvestmentStatus status);
 
+    @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.status = :status")
+    BigDecimal sumAmountByStatus(@Param("status") InvestmentStatus status);
+
     @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.status = 'SUCCESS'")
     BigDecimal sumTotalSuccessfulAmount();
 
