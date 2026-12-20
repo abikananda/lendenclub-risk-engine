@@ -400,6 +400,27 @@ class InvestmentServiceTest {
         verify(sessionService).recordInvestmentResult(session, true, new BigDecimal("250.00"));
     }
 
+    @Test
+    void failedOutcomeReleasesTheReservedPortfolioCapacity() {
+        Lender lender = Lender.builder().id(10L).username("test-user").build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-1").lender(lender).build();
+        Investment pending = Investment.builder().id(58L).loanId("LOAN-1").sessionId("SESSION-1")
+                .lender(lender).requestedAmount(new BigDecimal("250.00"))
+                .status(InvestmentStatus.INITIATED).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
+        when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
+                .thenReturn(Optional.empty());
+        when(investmentRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = service.recordStatus(request("SESSION-1", null, InvestmentStatus.FAILED));
+
+        assertEquals(InvestmentStatus.FAILED, response.getStatus());
+        verify(evaluationRepository).releaseLoanClaim(10L, "LOAN-1", "SESSION-1");
+        verify(sessionService).recordInvestmentResult(session, false, new BigDecimal("250.00"));
+    }
+
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
         return InvestmentStatusRequest.builder()
                 .sessionId(sessionId)
