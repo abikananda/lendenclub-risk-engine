@@ -180,7 +180,7 @@ class BorrowerEvaluationServiceTest {
                         .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250"))
                         .ruleName("Bulk Lenders").build());
         when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
-        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1")).thenReturn(1);
+        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250"))).thenReturn(1);
         when(evaluationRepository.save(any())).thenAnswer(invocation -> {
             com.abikananda.lendenclub.entity.BorrowerEvaluation evaluation = invocation.getArgument(0);
             evaluation.setId(42L);
@@ -220,7 +220,7 @@ class BorrowerEvaluationServiceTest {
         assertEquals(LendingDecision.SKIP, response.getDecision());
         org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("portfolio exposure limit exceeded"));
         verify(lenderRepository).lockByIdForUpdate(10L);
-        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250"));
     }
 
     @Test
@@ -238,7 +238,7 @@ class BorrowerEvaluationServiceTest {
 
         assertEquals(LendingDecision.SKIP, response.getDecision());
         org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("not configured"));
-        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250"));
     }
 
     @Test
@@ -262,7 +262,7 @@ class BorrowerEvaluationServiceTest {
         assertEquals(LendingDecision.SKIP, response.getDecision());
         assertEquals(BigDecimal.ZERO, response.getInvestmentAmount());
         org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("exposure limit exceeded"));
-        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250"));
         verify(evaluationRepository, never()).save(any());
     }
 
@@ -282,7 +282,7 @@ class BorrowerEvaluationServiceTest {
                         .ruleName("Bulk Lenders")
                         .build());
         when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
-        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1"))
+        when(evaluationRepository.claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250")))
                 .thenAnswer(invocation -> claimed.compareAndSet(false, true) ? 1 : 0);
         when(evaluationRepository.save(any())).thenAnswer(invocation -> {
             com.abikananda.lendenclub.entity.BorrowerEvaluation evaluation = invocation.getArgument(0);
@@ -309,7 +309,7 @@ class BorrowerEvaluationServiceTest {
                     .filter(response -> response.getDecision() == LendingDecision.INVEST).count());
             assertEquals(1, java.util.stream.Stream.of(a, b)
                     .filter(response -> response.getDecision() == LendingDecision.SKIP).count());
-            verify(evaluationRepository, times(2)).claimLoan(10L, "LOAN-1", "SESSION-1");
+            verify(evaluationRepository, times(2)).claimLoan(10L, "LOAN-1", "SESSION-1", new BigDecimal("250"));
             verify(evaluationRepository, times(1)).save(any());
         } finally {
             pool.shutdownNow();
