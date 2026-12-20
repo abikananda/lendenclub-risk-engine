@@ -1,3 +1,3 @@
 package com.abikananda.lendenclub.domain;
 
-public enum InvestmentStatus { INITIATED, SUCCESS, FAILED, CANCELLED, REJECTED }
+public enum InvestmentStatus { INITIATED, UNKNOWN, SUCCESS, FAILED, CANCELLED, REJECTED }
