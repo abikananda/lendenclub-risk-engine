@@ -21,6 +21,9 @@ public interface BorrowerEvaluationRepository extends JpaRepository<BorrowerEval
     @Query(value = "SELECT COALESCE(SUM(reserved_amount), 0) FROM loan_approval WHERE lender_id = :lenderId AND invested_at IS NULL", nativeQuery = true)
     BigDecimal sumActivePortfolioReservations(@Param("lenderId") Long lenderId);
 
+    @Query(value = "SELECT COALESCE(SUM(i.requested_amount), 0) FROM investment i WHERE i.lender_id = :lenderId AND i.status IN ('INITIATED', 'UNKNOWN') AND NOT EXISTS (SELECT 1 FROM loan_approval a WHERE a.lender_id = i.lender_id AND a.loan_id = i.loan_id)", nativeQuery = true)
+    BigDecimal sumUnclaimedUnresolvedInvestments(@Param("lenderId") Long lenderId);
+
     @Modifying
     @Query(value = "UPDATE loan_approval SET reserved_amount = 0 WHERE lender_id = :lenderId AND loan_id = :loanId AND session_id = :sessionId AND invested_at IS NULL", nativeQuery = true)
     int releaseLoanClaim(@Param("lenderId") Long lenderId, @Param("loanId") String loanId,
