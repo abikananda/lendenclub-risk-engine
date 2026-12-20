@@ -6,7 +6,7 @@ ALTER TABLE loan_approval
 -- Reconstruct reservations for approved loans that have not been marked invested.
 UPDATE loan_approval a
 JOIN (
-    SELECT s.lender_id, e.loan_id, MAX(e.investment_amount) AS reserved_amount
+    SELECT s.lender_id, e.loan_id, COALESCE(MAX(e.investment_amount), 0.00) AS reserved_amount
     FROM borrower_evaluation e
     JOIN lending_session s ON s.session_id = e.session_id
     WHERE e.decision = 'INVEST'
