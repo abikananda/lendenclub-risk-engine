@@ -29,6 +29,7 @@ public interface InvestmentRepository extends JpaRepository<Investment, Long> {
                                                    @Param("status") InvestmentStatus status);
     List<Investment> findByLoanId(String loanId);
     Page<Investment> findAllByOrderByRequestedAtDesc(Pageable pageable);
+    Page<Investment> findAllByStatusInOrderByRequestedAtDesc(List<InvestmentStatus> statuses, Pageable pageable);
     
     @Query("SELECT COUNT(i) FROM Investment i WHERE i.sessionId = :sessionId")
     long countBySessionId(@Param("sessionId") String sessionId);
