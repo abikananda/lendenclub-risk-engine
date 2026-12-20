@@ -233,11 +233,14 @@ public class BorrowerEvaluationService {
             }
 
             BorrowerProfile lockedProfile = borrowerIdentityService.lockForExposureCheck(profile);
-            BigDecimal pendingExposure = investmentRepository.sumAmountByBorrowerProfileAndStatus(
+            BigDecimal initiatedExposure = investmentRepository.sumAmountByBorrowerProfileAndStatus(
                     lockedProfile.getId(), InvestmentStatus.INITIATED);
+            BigDecimal unknownExposure = investmentRepository.sumAmountByBorrowerProfileAndStatus(
+                    lockedProfile.getId(), InvestmentStatus.UNKNOWN);
             BigDecimal currentExposure = (lockedProfile.getTotalLent() == null
                     ? BigDecimal.ZERO : lockedProfile.getTotalLent())
-                    .add(pendingExposure == null ? BigDecimal.ZERO : pendingExposure);
+                    .add(initiatedExposure == null ? BigDecimal.ZERO : initiatedExposure)
+                    .add(unknownExposure == null ? BigDecimal.ZERO : unknownExposure);
             BigDecimal projectedExposure = currentExposure.add(finalResult.getInvestmentAmount());
             if (maxBorrowerExposure != null && projectedExposure.compareTo(maxBorrowerExposure) > 0) {
                 auditService.logEvent("BORROWER_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
