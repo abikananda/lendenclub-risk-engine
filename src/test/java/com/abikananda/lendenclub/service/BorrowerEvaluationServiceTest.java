@@ -62,6 +62,7 @@ class BorrowerEvaluationServiceTest {
         lenient().when(lenderRepository.lockByIdForUpdate(10L)).thenReturn(Optional.of(Lender.builder().id(10L).build()));
         lenient().when(investmentRepository.sumSuccessfulAmountByLender(10L)).thenReturn(BigDecimal.ZERO);
         lenient().when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
+        lenient().when(evaluationRepository.sumUnclaimedUnresolvedInvestments(10L)).thenReturn(BigDecimal.ZERO);
         lenient().when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.UNKNOWN))
                 .thenReturn(BigDecimal.ZERO);
         service = new BorrowerEvaluationService(
