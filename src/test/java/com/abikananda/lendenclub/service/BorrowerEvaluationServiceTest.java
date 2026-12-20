@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -56,11 +57,11 @@ class BorrowerEvaluationServiceTest {
 
     @BeforeEach
     void setUp() {
-        when(sessionService.validateAndTouchSession("SESSION-1"))
+        lenient().when(sessionService.validateAndTouchSession("SESSION-1"))
                 .thenReturn(LendingSession.builder().lender(Lender.builder().id(10L).build()).build());
-        when(lenderRepository.lockByIdForUpdate(10L)).thenReturn(Optional.of(Lender.builder().id(10L).build()));
-        when(investmentRepository.sumSuccessfulAmountByLender(10L)).thenReturn(BigDecimal.ZERO);
-        when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
+        lenient().when(lenderRepository.lockByIdForUpdate(10L)).thenReturn(Optional.of(Lender.builder().id(10L).build()));
+        lenient().when(investmentRepository.sumSuccessfulAmountByLender(10L)).thenReturn(BigDecimal.ZERO);
+        lenient().when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
         service = new BorrowerEvaluationService(
                 sessionService,
                 droolsService,
@@ -204,9 +205,6 @@ class BorrowerEvaluationServiceTest {
         ReflectionTestUtils.setField(service, "maxLenderPortfolioExposure", new BigDecimal("1000.00"));
         when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
                 .thenReturn(profile());
-        when(borrowerIdentityService.lockForExposureCheck(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
-                .thenReturn(BigDecimal.ZERO);
         when(investmentRepository.sumSuccessfulAmountByLender(10L))
                 .thenReturn(new BigDecimal("900.00"));
         when(evaluationRepository.sumActivePortfolioReservations(10L)).thenReturn(BigDecimal.ZERO);
