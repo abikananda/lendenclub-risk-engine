@@ -16,6 +16,8 @@ public interface InvestmentRepository extends JpaRepository<Investment, Long> {
     Optional<Investment> findByExternalInvestmentId(String externalInvestmentId);
     Optional<Investment> findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
             String sessionId, String loanId, InvestmentStatus status);
+    Optional<Investment> findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+            Long lenderId, String loanId, InvestmentStatus status);
     boolean existsByLender_IdAndLoanIdAndStatus(Long lenderId, String loanId, InvestmentStatus status);
 
     @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.borrowerProfile.id = :borrowerProfileId AND i.status = :status")
