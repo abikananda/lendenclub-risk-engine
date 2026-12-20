@@ -269,6 +269,32 @@ class InvestmentServiceTest {
                 isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
     }
 
+    @Test
+    void unknownOutcomeIsPersistedWithoutCountingAsSuccessOrFailure() {
+        LendingSession session = LendingSession.builder()
+                .sessionId("SESSION-1").lender(Lender.builder().id(10L).build()).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
+                .thenReturn(Optional.empty());
+        when(investmentRepository.save(any())).thenAnswer(invocation -> {
+            Investment value = invocation.getArgument(0);
+            value.setId(77L);
+            return value;
+        });
+
+        InvestmentStatusRequest unknown = request("SESSION-1", null, InvestmentStatus.UNKNOWN);
+        unknown.setMessage("Browser confirmation timed out; reconcile before retry");
+
+        var response = service.recordStatus(unknown);
+
+        assertEquals(77L, response.getId());
+        assertEquals(InvestmentStatus.UNKNOWN, response.getStatus());
+        verify(sessionService, never()).recordInvestmentResult(
+                isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+        verify(auditService).logEvent("INVESTMENT_STATUS", "SESSION-1", "LOAN-1",
+                "Status=UNKNOWN Amount=250.00");
+    }
+
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
         return InvestmentStatusRequest.builder()
                 .sessionId(sessionId)
