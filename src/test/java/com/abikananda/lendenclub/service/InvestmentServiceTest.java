@@ -12,6 +12,8 @@ import com.abikananda.lendenclub.repository.BorrowerEvaluationRepository;
 import com.abikananda.lendenclub.repository.InvestmentRepository;
 import com.abikananda.lendenclub.exception.InvestmentConflictException;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -423,6 +426,20 @@ class InvestmentServiceTest {
         assertEquals(InvestmentStatus.FAILED, response.getStatus());
         verify(evaluationRepository).releaseLoanClaim(10L, "LOAN-1", "SESSION-1");
         verify(sessionService).recordInvestmentResult(session, false, new BigDecimal("250.00"));
+    }
+
+    @Test
+    void unresolvedQueueIncludesInitiatedAndUnknownReservationsOnly() {
+        var pageable = PageRequest.of(0, 20);
+        var page = new PageImpl<Investment>(List.of(), pageable, 0);
+        when(investmentRepository.findAllByStatusInOrderByRequestedAtDesc(
+                List.of(InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN), pageable)).thenReturn(page);
+
+        var result = service.getUnresolvedInvestments(pageable);
+
+        assertEquals(page, result);
+        verify(investmentRepository).findAllByStatusInOrderByRequestedAtDesc(
+                List.of(InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN), pageable);
     }
 
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
