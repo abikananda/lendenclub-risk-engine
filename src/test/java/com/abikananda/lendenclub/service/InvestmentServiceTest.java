@@ -354,6 +354,8 @@ class InvestmentServiceTest {
                 .status(InvestmentStatus.INITIATED).build();
         when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
         when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
                 10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
         when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
                 .thenReturn(Optional.empty());
@@ -408,6 +410,8 @@ class InvestmentServiceTest {
                 .lender(lender).requestedAmount(new BigDecimal("250.00"))
                 .status(InvestmentStatus.INITIATED).build();
         when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
         when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
                 10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
         when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
