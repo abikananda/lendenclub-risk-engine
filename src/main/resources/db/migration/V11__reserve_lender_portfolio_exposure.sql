@@ -27,3 +27,14 @@ JOIN investment i
 SET a.reserved_amount = GREATEST(a.reserved_amount, i.requested_amount)
 WHERE a.invested_at IS NULL
   AND i.status IN ('INITIATED', 'UNKNOWN');
+
+
+-- Release legacy reservations for outcomes already known to have failed or been cancelled.
+UPDATE loan_approval a
+JOIN investment i
+  ON i.lender_id = a.lender_id
+ AND i.loan_id = a.loan_id
+ AND i.session_id = a.session_id
+SET a.reserved_amount = 0.00
+WHERE a.invested_at IS NULL
+  AND i.status IN ('FAILED', 'CANCELLED', 'REJECTED');
