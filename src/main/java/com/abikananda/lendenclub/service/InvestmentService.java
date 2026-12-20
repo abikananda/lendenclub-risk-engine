@@ -81,16 +81,24 @@ public class InvestmentService {
             pendingForTransition = investmentRepository
                     .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
                             session.getLender().getId(), req.getLoanId(), InvestmentStatus.INITIATED);
+            if (pendingForTransition.isEmpty()) {
+                pendingForTransition = investmentRepository
+                        .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                                session.getLender().getId(), req.getLoanId(), InvestmentStatus.UNKNOWN);
+            }
             if (pendingForTransition.isPresent()) {
                 Investment pending = pendingForTransition.get();
                 if (!pending.getSessionId().equals(req.getSessionId())) {
                     throw new InvestmentConflictException(
-                            "Pending investment belongs to another session; reconcile it before changing status");
+                            "Unresolved investment belongs to another session; reconcile it before changing status");
                 }
                 if (pending.getRequestedAmount() == null
                         || pending.getRequestedAmount().compareTo(req.getInvestmentAmount()) != 0) {
                     throw new InvestmentConflictException(
-                            "Investment amount differs from the initiated reservation; refusing status transition");
+                            "Investment amount differs from the unresolved reservation; refusing status transition");
+                }
+                if (pending.getStatus() == req.getStatus()) {
+                    return mapToResponse(pending);
                 }
             }
         }
