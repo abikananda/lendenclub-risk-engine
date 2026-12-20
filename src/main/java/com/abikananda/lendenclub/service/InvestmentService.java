@@ -210,7 +210,7 @@ public class InvestmentService {
         boolean isSuccess = req.getStatus() == InvestmentStatus.SUCCESS;
         // UNKNOWN is not a failure or success: the platform outcome must be reconciled.
         // Do not distort success/failure counters while preserving the unresolved record.
-        if (req.getStatus() != InvestmentStatus.UNKNOWN) {
+        if (req.getStatus() != InvestmentStatus.UNKNOWN && req.getStatus() != InvestmentStatus.INITIATED) {
             sessionService.recordInvestmentResult(session, isSuccess, req.getInvestmentAmount());
         }
         if (req.getStatus() == InvestmentStatus.FAILED
