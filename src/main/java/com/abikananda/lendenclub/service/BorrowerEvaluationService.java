@@ -207,8 +207,11 @@ public class BorrowerEvaluationService {
                     session.getLender().getId());
             BigDecimal reservedExposure = evaluationRepository.sumActivePortfolioReservations(
                     session.getLender().getId());
+            BigDecimal unresolvedWithoutClaim = evaluationRepository.sumUnclaimedUnresolvedInvestments(
+                    session.getLender().getId());
             BigDecimal lenderExposure = (successfulExposure == null ? BigDecimal.ZERO : successfulExposure)
-                    .add(reservedExposure == null ? BigDecimal.ZERO : reservedExposure);
+                    .add(reservedExposure == null ? BigDecimal.ZERO : reservedExposure)
+                    .add(unresolvedWithoutClaim == null ? BigDecimal.ZERO : unresolvedWithoutClaim);
             BigDecimal projectedLenderExposure = lenderExposure.add(finalResult.getInvestmentAmount());
             if (projectedLenderExposure.compareTo(maxLenderPortfolioExposure) > 0) {
                 auditService.logEvent("PORTFOLIO_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
