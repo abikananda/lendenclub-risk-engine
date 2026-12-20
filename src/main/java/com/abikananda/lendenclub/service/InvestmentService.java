@@ -59,6 +59,23 @@ public class InvestmentService {
 
         LendingSession session = sessionService.requireActiveSessionForUpdate(req.getSessionId());
 
+        // An initiated loan is a live reservation. Treat a repeat from the same session
+        // as idempotent and reject a competing session instead of creating a second row.
+        if (req.getStatus() == InvestmentStatus.INITIATED) {
+            Optional<Investment> pending = investmentRepository
+                    .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                            session.getLender().getId(), req.getLoanId(), InvestmentStatus.INITIATED);
+            if (pending.isPresent()) {
+                Investment existing = pending.get();
+                if (!existing.getSessionId().equals(req.getSessionId())) {
+                    throw new InvestmentConflictException(
+                            "Loan already has a pending investment for this lender; reconcile it before retrying");
+                }
+                assertSameInvestmentRequest(existing, req);
+                return mapToResponse(existing);
+            }
+        }
+
         if (req.getStatus() == InvestmentStatus.SUCCESS) {
             Optional<Investment> existingSuccess = investmentRepository
                     .findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
