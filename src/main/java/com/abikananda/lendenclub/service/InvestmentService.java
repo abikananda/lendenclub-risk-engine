@@ -76,6 +76,25 @@ public class InvestmentService {
             }
         }
 
+        Optional<Investment> pendingForTransition = Optional.empty();
+        if (req.getStatus() != InvestmentStatus.INITIATED) {
+            pendingForTransition = investmentRepository
+                    .findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                            session.getLender().getId(), req.getLoanId(), InvestmentStatus.INITIATED);
+            if (pendingForTransition.isPresent()) {
+                Investment pending = pendingForTransition.get();
+                if (!pending.getSessionId().equals(req.getSessionId())) {
+                    throw new InvestmentConflictException(
+                            "Pending investment belongs to another session; reconcile it before changing status");
+                }
+                if (pending.getRequestedAmount() == null
+                        || pending.getRequestedAmount().compareTo(req.getInvestmentAmount()) != 0) {
+                    throw new InvestmentConflictException(
+                            "Investment amount differs from the initiated reservation; refusing status transition");
+                }
+            }
+        }
+
         if (req.getStatus() == InvestmentStatus.SUCCESS) {
             Optional<Investment> existingSuccess = investmentRepository
                     .findFirstBySessionIdAndLoanIdAndStatusOrderByRequestedAtDesc(
@@ -124,6 +143,29 @@ public class InvestmentService {
                 .findTopBySessionIdAndLoanIdOrderByScrapedAtDesc(req.getSessionId(), req.getLoanId())
                 .map(snapshot -> snapshot.getBorrowerProfile())
                 .orElse(null);
+
+        // Complete the original reservation in place. Keeping one row per loan prevents
+        // INITIATED exposure from being counted again after SUCCESS/UNKNOWN reconciliation.
+        if (pendingForTransition.isPresent()) {
+            Investment pending = pendingForTransition.get();
+            pending.setStatus(req.getStatus());
+            pending.setExternalInvestmentId(req.getExternalInvestmentId());
+            pending.setFailureReason(req.getMessage());
+            pending.setCompletedAt(req.getStatus() == InvestmentStatus.SUCCESS
+                    ? OffsetDateTime.now(ZoneOffset.UTC) : null);
+            Investment transitioned = investmentRepository.save(pending);
+
+            boolean success = req.getStatus() == InvestmentStatus.SUCCESS;
+            if (req.getStatus() != InvestmentStatus.UNKNOWN) {
+                sessionService.recordInvestmentResult(session, success, req.getInvestmentAmount());
+            }
+            if (success && borrowerProfile != null) {
+                borrowerIdentityService.recordSuccessfulInvestment(borrowerProfile, req.getInvestmentAmount());
+            }
+            auditService.logEvent("INVESTMENT_STATUS", req.getSessionId(), req.getLoanId(),
+                    "Transitioned INITIATED to " + req.getStatus() + " Amount=" + req.getInvestmentAmount());
+            return mapToResponse(transitioned);
+        }
 
         Investment investment = Investment.builder()
                 .loanId(req.getLoanId())
