@@ -203,11 +203,13 @@ public class BorrowerEvaluationService {
                         .investmentAmount(BigDecimal.ZERO).rule(responseRule)
                         .reason("Lender portfolio exposure limit is not configured; lending blocked").build();
             }
-            BigDecimal lenderExposure = investmentRepository.sumAmountByLenderAndStatuses(
-                    session.getLender().getId(),
-                    List.of(InvestmentStatus.SUCCESS, InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN));
-            BigDecimal projectedLenderExposure = (lenderExposure == null ? BigDecimal.ZERO : lenderExposure)
-                    .add(finalResult.getInvestmentAmount());
+            BigDecimal successfulExposure = investmentRepository.sumSuccessfulAmountByLender(
+                    session.getLender().getId());
+            BigDecimal reservedExposure = evaluationRepository.sumActivePortfolioReservations(
+                    session.getLender().getId());
+            BigDecimal lenderExposure = (successfulExposure == null ? BigDecimal.ZERO : successfulExposure)
+                    .add(reservedExposure == null ? BigDecimal.ZERO : reservedExposure);
+            BigDecimal projectedLenderExposure = lenderExposure.add(finalResult.getInvestmentAmount());
             if (projectedLenderExposure.compareTo(maxLenderPortfolioExposure) > 0) {
                 auditService.logEvent("PORTFOLIO_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
                         "CurrentExposure=" + lenderExposure + " Proposed=" + finalResult.getInvestmentAmount()
@@ -257,7 +259,7 @@ public class BorrowerEvaluationService {
         }
 
         if (finalResult.getDecision() == LendingDecision.INVEST
-                && evaluationRepository.claimLoan(session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
+                && evaluationRepository.claimLoan(session.getLender().getId(), req.getLoanId(), req.getSessionId(), finalResult.getInvestmentAmount()) == 0) {
             auditService.logEvent("BORROWER_DUPLICATE_APPROVAL_SKIPPED", req.getSessionId(), req.getLoanId(),
                     "Loan already claimed for this lender by another concurrent rule run or session");
             return BorrowerEvaluateResponse.builder()
