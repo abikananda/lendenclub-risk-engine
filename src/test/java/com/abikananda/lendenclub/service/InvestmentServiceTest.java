@@ -232,6 +232,43 @@ class InvestmentServiceTest {
         verify(investmentRepository, never()).save(any());
     }
 
+    @Test
+    void duplicateInitiatedInvestmentInSameSessionIsIdempotent() {
+        Lender lender = Lender.builder().id(10L).build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-1").lender(lender).build();
+        Investment pending = Investment.builder()
+                .id(101L).loanId("LOAN-1").sessionId("SESSION-1").lender(lender)
+                .requestedAmount(new BigDecimal("250.00")).status(InvestmentStatus.INITIATED).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
+
+        var response = service.recordStatus(request("SESSION-1", null, InvestmentStatus.INITIATED));
+
+        assertEquals(101L, response.getId());
+        verify(investmentRepository, never()).save(any());
+        verify(sessionService, never()).recordInvestmentResult(
+                isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+    }
+
+    @Test
+    void pendingInvestmentFromAnotherSessionBlocksRetry() {
+        Lender lender = Lender.builder().id(10L).build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-2").lender(lender).build();
+        Investment pending = Investment.builder()
+                .id(101L).loanId("LOAN-1").sessionId("SESSION-1").lender(lender)
+                .requestedAmount(new BigDecimal("250.00")).status(InvestmentStatus.INITIATED).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-2")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.of(pending));
+
+        assertThrows(InvestmentConflictException.class,
+                () -> service.recordStatus(request("SESSION-2", null, InvestmentStatus.INITIATED)));
+        verify(investmentRepository, never()).save(any());
+        verify(sessionService, never()).recordInvestmentResult(
+                isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+    }
+
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
         return InvestmentStatusRequest.builder()
                 .sessionId(sessionId)
