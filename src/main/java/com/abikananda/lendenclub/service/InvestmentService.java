@@ -261,6 +261,11 @@ public class InvestmentService {
         return investmentRepository.findAllByOrderByRequestedAtDesc(pageable);
     }
 
+    public Page<Investment> getUnresolvedInvestments(Pageable pageable) {
+        return investmentRepository.findAllByStatusInOrderByRequestedAtDesc(
+                List.of(InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN), pageable);
+    }
+
     private void assertSameInvestmentRequest(Investment existing, InvestmentStatusRequest request) {
         boolean sameAmount = existing.getRequestedAmount() != null
                 && request.getInvestmentAmount() != null
