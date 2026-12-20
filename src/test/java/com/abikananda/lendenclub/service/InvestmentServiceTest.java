@@ -442,6 +442,33 @@ class InvestmentServiceTest {
                 List.of(InvestmentStatus.INITIATED, InvestmentStatus.UNKNOWN), pageable);
     }
 
+    @Test
+    void initiatedReservationIsPersistedWithoutCountingAsFailure() {
+        Lender lender = Lender.builder().id(10L).username("test-user").build();
+        LendingSession session = LendingSession.builder().sessionId("SESSION-1").lender(lender).build();
+        when(sessionService.requireActiveSessionForUpdate("SESSION-1")).thenReturn(session);
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.INITIATED)).thenReturn(Optional.empty());
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.UNKNOWN)).thenReturn(Optional.empty());
+        when(investmentRepository.findFirstByLender_IdAndLoanIdAndStatusOrderByRequestedAtDesc(
+                10L, "LOAN-1", InvestmentStatus.SUCCESS)).thenReturn(Optional.empty());
+        when(snapshotRepository.findTopBySessionIdAndLoanIdOrderByScrapedAtDesc("SESSION-1", "LOAN-1"))
+                .thenReturn(Optional.empty());
+        when(investmentRepository.save(any())).thenAnswer(invocation -> {
+            Investment value = invocation.getArgument(0);
+            value.setId(59L);
+            return value;
+        });
+
+        var response = service.recordStatus(request("SESSION-1", null, InvestmentStatus.INITIATED));
+
+        assertEquals(59L, response.getId());
+        assertEquals(InvestmentStatus.INITIATED, response.getStatus());
+        verify(sessionService, never()).recordInvestmentResult(
+                isA(LendingSession.class), anyBoolean(), isA(BigDecimal.class));
+    }
+
     private InvestmentStatusRequest request(String sessionId, String externalId, InvestmentStatus status) {
         return InvestmentStatusRequest.builder()
                 .sessionId(sessionId)
