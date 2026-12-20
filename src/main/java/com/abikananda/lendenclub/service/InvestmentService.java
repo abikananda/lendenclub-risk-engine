@@ -176,7 +176,7 @@ public class InvestmentService {
             Investment transitioned = investmentRepository.save(pending);
 
             boolean success = req.getStatus() == InvestmentStatus.SUCCESS;
-            if (req.getStatus() != InvestmentStatus.UNKNOWN) {
+            if (req.getStatus() != InvestmentStatus.UNKNOWN && req.getStatus() != InvestmentStatus.INITIATED) {
                 sessionService.recordInvestmentResult(session, success, req.getInvestmentAmount());
             }
             if (req.getStatus() == InvestmentStatus.FAILED
