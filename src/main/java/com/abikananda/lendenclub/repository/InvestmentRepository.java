@@ -20,6 +20,10 @@ public interface InvestmentRepository extends JpaRepository<Investment, Long> {
             Long lenderId, String loanId, InvestmentStatus status);
     boolean existsByLender_IdAndLoanIdAndStatus(Long lenderId, String loanId, InvestmentStatus status);
 
+    @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.lender.id = :lenderId AND i.status IN :statuses")
+    BigDecimal sumAmountByLenderAndStatuses(@Param("lenderId") Long lenderId,
+                                            @Param("statuses") List<InvestmentStatus> statuses);
+
     @Query("SELECT COALESCE(SUM(i.requestedAmount), 0) FROM Investment i WHERE i.borrowerProfile.id = :borrowerProfileId AND i.status = :status")
     BigDecimal sumAmountByBorrowerProfileAndStatus(@Param("borrowerProfileId") Long borrowerProfileId,
                                                    @Param("status") InvestmentStatus status);
