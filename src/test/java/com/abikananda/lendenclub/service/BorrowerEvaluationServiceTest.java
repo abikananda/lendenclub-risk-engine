@@ -13,6 +13,7 @@ import com.abikananda.lendenclub.entity.LendingSession;
 import com.abikananda.lendenclub.repository.BorrowerEvaluationRepository;
 import com.abikananda.lendenclub.repository.InvestmentRepository;
 import com.abikananda.lendenclub.repository.BorrowerSnapshotRepository;
+import com.abikananda.lendenclub.repository.LenderRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,10 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import java.util.Optional;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class BorrowerEvaluationServiceTest {
@@ -44,6 +48,7 @@ class BorrowerEvaluationServiceTest {
     @Mock private BorrowerSnapshotRepository snapshotRepository;
     @Mock private BorrowerEvaluationRepository evaluationRepository;
     @Mock private InvestmentRepository investmentRepository;
+    @Mock private LenderRepository lenderRepository;
     @Mock private BorrowerIdentityService borrowerIdentityService;
     @Mock private TrustedBorrowerService trustedBorrowerService;
     @Mock private AuditService auditService;
@@ -54,6 +59,8 @@ class BorrowerEvaluationServiceTest {
     void setUp() {
         when(sessionService.validateAndTouchSession("SESSION-1"))
                 .thenReturn(LendingSession.builder().lender(Lender.builder().id(10L).build()).build());
+        when(lenderRepository.lockByIdForUpdate(10L)).thenReturn(Optional.of(Lender.builder().id(10L).build()));
+        when(investmentRepository.sumAmountByLenderAndStatuses(eq(10L), anyList())).thenReturn(BigDecimal.ZERO);
         service = new BorrowerEvaluationService(
                 sessionService,
                 droolsService,
@@ -62,11 +69,13 @@ class BorrowerEvaluationServiceTest {
                 snapshotRepository,
                 evaluationRepository,
                 investmentRepository,
+                lenderRepository,
                 borrowerIdentityService,
                 trustedBorrowerService,
                 auditService,
                 new ObjectMapper(),
                 "test-engine");
+        ReflectionTestUtils.setField(service, "maxLenderPortfolioExposure", new BigDecimal("1000000.00"));
     }
 
     @Test
@@ -188,6 +197,48 @@ class BorrowerEvaluationServiceTest {
         verify(droolsService).evaluateSpecificRule(fact.capture(), eq("SESSION-1"), eq("Bulk Lenders"));
         assertEquals("DAILY", fact.getValue().getRepaymentFrequency());
         assertEquals(0, new BigDecimal("1250").compareTo(fact.getValue().getEmi()));
+    }
+
+    @Test
+    void lenderPortfolioExposureAboveConfiguredLimitIsSkippedBeforeLoanClaim() {
+        ReflectionTestUtils.setField(service, "maxLenderPortfolioExposure", new BigDecimal("1000.00"));
+        when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
+                .thenReturn(profile());
+        when(borrowerIdentityService.lockForExposureCheck(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
+                .thenReturn(BigDecimal.ZERO);
+        when(investmentRepository.sumAmountByLenderAndStatuses(eq(10L), anyList()))
+                .thenReturn(new BigDecimal("900.00"));
+        when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
+                .thenReturn(EvaluationResult.builder().decision(LendingDecision.INVEST)
+                        .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250.00"))
+                        .ruleName("Bulk Lenders").build());
+        when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
+
+        var response = service.evaluateSpecificRule(request(), "Bulk Lenders");
+
+        assertEquals(LendingDecision.SKIP, response.getDecision());
+        org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("portfolio exposure limit exceeded"));
+        verify(lenderRepository).lockByIdForUpdate(10L);
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
+    }
+
+    @Test
+    void missingLenderPortfolioLimitFailsClosed() {
+        ReflectionTestUtils.setField(service, "maxLenderPortfolioExposure", BigDecimal.ZERO);
+        when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
+                .thenReturn(profile());
+        when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
+                .thenReturn(EvaluationResult.builder().decision(LendingDecision.INVEST)
+                        .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250.00"))
+                        .ruleName("Bulk Lenders").build());
+        when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
+
+        var response = service.evaluateSpecificRule(request(), "Bulk Lenders");
+
+        assertEquals(LendingDecision.SKIP, response.getDecision());
+        org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("not configured"));
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
     }
 
     @Test
