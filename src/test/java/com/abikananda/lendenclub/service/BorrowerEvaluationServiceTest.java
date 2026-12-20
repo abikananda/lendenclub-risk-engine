@@ -163,6 +163,9 @@ class BorrowerEvaluationServiceTest {
         request.setRepaymentFrequency(" daily ");
         when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
                 .thenReturn(profile());
+        when(borrowerIdentityService.lockForExposureCheck(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
+                .thenReturn(BigDecimal.ZERO);
         when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
                 .thenReturn(EvaluationResult.builder().decision(LendingDecision.INVEST)
                         .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250"))
@@ -188,10 +191,38 @@ class BorrowerEvaluationServiceTest {
     }
 
     @Test
+    void borrowerExposureAboveConfiguredLimitIsSkippedBeforeLoanClaim() {
+        BorrowerEvaluateRequest request = request();
+        BorrowerProfile existingProfile = profile();
+        existingProfile.setTotalLent(new BigDecimal("49900.00"));
+        when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
+                .thenReturn(existingProfile);
+        when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
+                .thenReturn(EvaluationResult.builder().decision(LendingDecision.INVEST)
+                        .riskLevel(RiskLevel.HIGH).investmentAmount(new BigDecimal("250.00"))
+                        .ruleName("Bulk Lenders").build());
+        when(aiRiskService.evaluate(any())).thenReturn(AiRiskResult.builder().build());
+        when(borrowerIdentityService.lockForExposureCheck(existingProfile)).thenReturn(existingProfile);
+        when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
+                .thenReturn(BigDecimal.ZERO);
+
+        var response = service.evaluateSpecificRule(request, "Bulk Lenders");
+
+        assertEquals(LendingDecision.SKIP, response.getDecision());
+        assertEquals(BigDecimal.ZERO, response.getInvestmentAmount());
+        org.junit.jupiter.api.Assertions.assertTrue(response.getReason().contains("exposure limit exceeded"));
+        verify(evaluationRepository, never()).claimLoan(10L, "LOAN-1", "SESSION-1");
+        verify(evaluationRepository, never()).save(any());
+    }
+
+    @Test
     void concurrentEvaluationsOnlyAllowOneAtomicLoanClaim() throws Exception {
         AtomicBoolean claimed = new AtomicBoolean();
         when(borrowerIdentityService.resolveOrCreate("Test Borrower", "FEMALE", "SALARIED", 35))
                 .thenReturn(profile());
+        when(borrowerIdentityService.lockForExposureCheck(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(investmentRepository.sumAmountByBorrowerProfileAndStatus(10L, InvestmentStatus.INITIATED))
+                .thenReturn(BigDecimal.ZERO);
         when(droolsService.evaluateSpecificRule(any(), eq("SESSION-1"), eq("Bulk Lenders")))
                 .thenAnswer(invocation -> EvaluationResult.builder()
                         .decision(LendingDecision.INVEST)

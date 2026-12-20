@@ -98,6 +98,28 @@ class BorrowerIdentityServiceTest {
     }
 
     @Test
+    void canonicalizesAccentsPunctuationAndWhitespaceForIdentityLookup() {
+        BorrowerProfileRepository repository = mock(BorrowerProfileRepository.class);
+        BorrowerIdentityService service = service(repository);
+        BorrowerProfile existing = BorrowerProfile.builder()
+                .id(7L)
+                .publicId("jose-profile")
+                .displayName("José O'Neil")
+                .normalizedName("jose o neil")
+                .genderNormalized("male")
+                .borrowerTypeNormalized("salaried")
+                .birthYearEstimate(1990)
+                .build();
+        when(repository.findByNormalizedName("jose o neil")).thenReturn(List.of(existing));
+        when(repository.save(any(BorrowerProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BorrowerProfile resolved = service.resolveOrCreate("  JOSÉ   O’Neil ", "Male", "SALARIED", 36);
+
+        assertSame(existing, resolved);
+        assertEquals("jose o neil", resolved.getNormalizedName());
+    }
+
+    @Test
     void createsSeparateProfileWhenSameNameCandidatesAreAmbiguous() {
         BorrowerProfileRepository repository = mock(BorrowerProfileRepository.class);
         BorrowerIdentityService service = service(repository);

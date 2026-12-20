@@ -46,6 +46,9 @@ public class BorrowerEvaluationService {
     private final ObjectMapper objectMapper;
     private final String engineVersion;
 
+    @Value("${risk-engine.exposure.max-per-borrower:50000.00}")
+    private BigDecimal maxBorrowerExposure = new BigDecimal("50000.00");
+
     public BorrowerEvaluationService(LendingSessionService sessionService,
                                      DroolsEvaluationService droolsService,
                                      AiRiskService aiRiskService,
@@ -165,6 +168,39 @@ public class BorrowerEvaluationService {
 
         var aiResult = aiRiskService.evaluate(fact);
         EvaluationResult finalResult = hybridRiskDecisionService.apply(result, aiResult);
+
+        if (finalResult.getDecision() == LendingDecision.INVEST) {
+            if (profile == null || finalResult.getInvestmentAmount() == null
+                    || finalResult.getInvestmentAmount().signum() <= 0) {
+                auditService.logEvent("BORROWER_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
+                        "Missing borrower identity or approved amount; refusing investment");
+                return BorrowerEvaluateResponse.builder()
+                        .loanId(req.getLoanId()).sessionId(req.getSessionId())
+                        .decision(LendingDecision.SKIP).riskLevel(finalResult.getRiskLevel())
+                        .investmentAmount(BigDecimal.ZERO).rule(responseRule)
+                        .reason("Borrower exposure could not be verified; investment blocked").build();
+            }
+
+            BorrowerProfile lockedProfile = borrowerIdentityService.lockForExposureCheck(profile);
+            BigDecimal pendingExposure = investmentRepository.sumAmountByBorrowerProfileAndStatus(
+                    lockedProfile.getId(), InvestmentStatus.INITIATED);
+            BigDecimal currentExposure = (lockedProfile.getTotalLent() == null
+                    ? BigDecimal.ZERO : lockedProfile.getTotalLent())
+                    .add(pendingExposure == null ? BigDecimal.ZERO : pendingExposure);
+            BigDecimal projectedExposure = currentExposure.add(finalResult.getInvestmentAmount());
+            if (maxBorrowerExposure != null && projectedExposure.compareTo(maxBorrowerExposure) > 0) {
+                auditService.logEvent("BORROWER_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
+                        "CurrentExposure=" + currentExposure + " Proposed=" + finalResult.getInvestmentAmount()
+                                + " Limit=" + maxBorrowerExposure);
+                return BorrowerEvaluateResponse.builder()
+                        .loanId(req.getLoanId()).sessionId(req.getSessionId())
+                        .decision(LendingDecision.SKIP).riskLevel(finalResult.getRiskLevel())
+                        .investmentAmount(BigDecimal.ZERO).rule(responseRule)
+                        .reason("Borrower exposure limit exceeded: current=" + currentExposure
+                                + ", proposed=" + finalResult.getInvestmentAmount()
+                                + ", configured limit=" + maxBorrowerExposure).build();
+            }
+        }
 
         if (finalResult.getDecision() == LendingDecision.INVEST
                 && evaluationRepository.claimLoan(session.getLender().getId(), req.getLoanId(), req.getSessionId()) == 0) {
