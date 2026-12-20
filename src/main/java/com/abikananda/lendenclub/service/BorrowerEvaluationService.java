@@ -177,6 +177,16 @@ public class BorrowerEvaluationService {
         EvaluationResult finalResult = hybridRiskDecisionService.apply(result, aiResult);
 
         if (finalResult.getDecision() == LendingDecision.INVEST) {
+            if (profile == null || finalResult.getInvestmentAmount() == null
+                    || finalResult.getInvestmentAmount().signum() <= 0) {
+                auditService.logEvent("BORROWER_EXPOSURE_BLOCKED", req.getSessionId(), req.getLoanId(),
+                        "Missing borrower identity or approved amount; refusing investment");
+                return BorrowerEvaluateResponse.builder()
+                        .loanId(req.getLoanId()).sessionId(req.getSessionId())
+                        .decision(LendingDecision.SKIP).riskLevel(finalResult.getRiskLevel())
+                        .investmentAmount(BigDecimal.ZERO).rule(responseRule)
+                        .reason("Borrower exposure could not be verified; investment blocked").build();
+            }
             // Serialize the cap check per lender. The lock remains held until this
             // evaluation transaction commits, preventing concurrent sessions from
             // independently spending the same remaining portfolio capacity.
